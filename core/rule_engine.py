@@ -32,7 +32,8 @@ import fnmatch
 import logging
 import threading
 import time
-from typing import Dict, Any, List, Optional, Tuple, NamedTuple
+from collections import deque
+from typing import Dict, Any, Deque, List, Optional, Tuple, NamedTuple
 
 from core import probe_engine
 
@@ -264,13 +265,14 @@ def capture_window_text(hwnd: int, force: bool = False) -> Optional[UiaSnapshot]
 
         win_l, win_t, win_r, win_b = rect
         budget = UIA_MAX_NODES
-        queue: List[Tuple[Any, int]] = [(root, 0)]
+        # deque: `list.pop(0)` muta toată coada la fiecare nod.
+        queue: Deque[Tuple[Any, int]] = deque([(root, 0)])
 
         while queue:
             if budget <= 0:
                 truncated = True
                 break
-            node, depth = queue.pop(0)
+            node, depth = queue.popleft()
             budget -= 1
 
             try:
@@ -592,14 +594,8 @@ class RuleEngine:
         page_text = snapshot.joined_text() if snapshot else ""
         haystack = f"{win_title}\n{window_info.get('extra_text', '') or ''}\n{page_text}"
 
-        hits: Dict[str, Optional[Tuple[int, int, int, int]]] = {}
-        for crit in criteria:
-            if cls.text_matches(crit, haystack, condition, case_sensitive, is_regex):
-                # Coordonatele elementului, dacă textul a venit din pagină.
-                hits[crit] = snapshot.find(crit, case_sensitive) if snapshot else None
-            else:
-                hits[crit] = None
-
+        # O singură potrivire pe criteriu: varianta anterioară căuta de două ori
+        # în tot textul paginii și localiza pe ecran și criteriile nefolosite.
         found = [c for c in criteria
                  if cls.text_matches(c, haystack, condition, case_sensitive, is_regex)]
 
@@ -614,8 +610,10 @@ class RuleEngine:
         if text_ok:
             # Ancorăm pe primul criteriu găsit care are coordonate pe ecran.
             for crit in found:
-                if hits.get(crit):
-                    located = hits[crit]
+                # Coordonatele elementului, dacă textul a venit din pagină.
+                rect = snapshot.find(crit, case_sensitive) if snapshot else None
+                if rect:
+                    located = rect
                     anchor = "uia"
                     break
 
@@ -887,64 +885,3 @@ class RuleEngine:
                 out["total_steps"] = len(steps)
                 return out
         return None
-
-    # ── Compatibilitate cu apelurile existente ───────────────────────────────
-
-    @classmethod
-    def evaluate_rule(cls, rule: Dict[str, Any], window_info: Dict[str, Any]) -> bool:
-        """Varianta boolean, păstrată pentru codul care o folosea deja."""
-        return cls.evaluate(rule, window_info).matched
-
-    @classmethod
-    def calculate_cue_geometry(cls, rule: Dict[str, Any], window_info: Dict[str, Any],
-                               virtual_screen: Tuple[int, int, int, int],
-                               active_step: Optional[Dict[str, Any]] = None
-                               ) -> Optional[Tuple[int, int, int, int]]:
-        """Varianta care întoarce doar coordonatele, pentru codul existent."""
-        return cls.evaluate(rule, window_info, virtual_screen,
-                            active_step=active_step).geometry
-
-    @classmethod
-    def find_uia_control_geometry(cls, hwnd: int, search_text: str
-                                 ) -> Optional[Tuple[int, int, int, int]]:
-        """Caută un singur text în fereastră și întoarce coordonatele lui."""
-        if not hwnd or not search_text:
-            return None
-        snap = capture_window_text(hwnd)
-        if snap is None:
-            return None
-        rect = snap.find(search_text, case_sensitive=False)
-        if rect is None:
-            return None
-        x, y, w, h = rect
-        return (x - 6, y - 4, w + 12, h + 8)
-
-    @classmethod
-    def find_uia_criteria_geometry(cls, hwnd: int, criteria: List[str],
-                                   logic: str = "OR"
-                                   ) -> Optional[Tuple[int, int, int, int]]:
-        """Coordonatele criteriilor: primul găsit (OR) sau încadrarea tuturor (AND)."""
-        if not hwnd or not criteria:
-            return None
-        snap = capture_window_text(hwnd)
-        if snap is None:
-            return None
-
-        found = []
-        for crit in criteria:
-            rect = snap.find(crit, case_sensitive=False)
-            if rect is None:
-                if logic == "AND":
-                    return None
-                continue
-            if logic == "OR":
-                return rect
-            found.append(rect)
-
-        if not found:
-            return None
-        min_x = min(r[0] for r in found)
-        min_y = min(r[1] for r in found)
-        max_x = max(r[0] + r[2] for r in found)
-        max_y = max(r[1] + r[3] for r in found)
-        return (min_x, min_y, max_x - min_x, max_y - min_y)

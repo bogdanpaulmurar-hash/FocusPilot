@@ -69,7 +69,7 @@ class ProbeRow:
         locator = dict(data.get("locator") or {})
 
         self.frame = tk.Frame(panel.probes_host, bg=theme["bg_input"],
-                              padx=6, pady=5, bd=1, relief="solid")
+                              padx=6, pady=5, highlightthickness=1, highlightbackground=theme["border"])
         self.frame.pack(fill="x", pady=3)
 
         top = tk.Frame(self.frame, bg=theme["bg_input"])
@@ -240,7 +240,7 @@ class ConditionRow:
         theme = panel.theme
 
         self.frame = tk.Frame(panel.conditions_host, bg=theme["bg_input"],
-                              padx=6, pady=4, bd=1, relief="solid")
+                              padx=6, pady=4, highlightthickness=1, highlightbackground=theme["border"])
         self.frame.pack(fill="x", pady=2)
 
         tk.Label(self.frame, text="Dacă", font=FONT_BODY_BOLD, bg=theme["bg_input"],
@@ -323,7 +323,7 @@ class MarkRow:
         self.color = str(data.get("color", DEFAULT_MARK_STYLE["color"]))
 
         self.frame = tk.Frame(panel.marks_host, bg=theme["bg_input"],
-                              padx=6, pady=4, bd=1, relief="solid")
+                              padx=6, pady=4, highlightthickness=1, highlightbackground=theme["border"])
         self.frame.pack(fill="x", pady=2)
 
         row = tk.Frame(self.frame, bg=theme["bg_input"])
@@ -617,9 +617,6 @@ class ConditionBuilderPanel:
             row.set_choices(names)
 
     # ── Serializare și validare ──────────────────────────────────────────────
-
-    def is_configured(self) -> bool:
-        return bool(self.probe_rows) and bool(self.condition_rows)
 
     def to_rule_fields(self) -> Dict[str, Any]:
         probes = [p for p in (row.to_dict() for row in self.probe_rows) if p]

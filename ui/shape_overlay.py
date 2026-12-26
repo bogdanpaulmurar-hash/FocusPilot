@@ -27,12 +27,12 @@ metodă bună pentru toate:
 import ctypes
 import logging
 import tkinter as tk
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional
 
 import win32gui
 import win32con
 
-from core.mark_geometry import Rect, as_int, as_float, expand_mark  # noqa: F401
+from core.mark_geometry import expand_mark
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +108,7 @@ class ShapeWindow:
         self._alpha: Optional[float] = None
         self._visible = False
         self._styled = False
+        self._drawn: Optional[Dict[str, Any]] = None   # ultima primitivă desenată
 
     # ── Comutarea tehnicii ───────────────────────────────────────────────────
 
@@ -170,6 +171,13 @@ class ShapeWindow:
     # ── Desen ────────────────────────────────────────────────────────────────
 
     def draw(self, primitive: Dict[str, Any]) -> None:
+        # Bucla de pulsare cere aceleași forme de ~7 ori pe secundă. Fără
+        # această ieșire, și marcajele nemișcate erau mutate și redesenate la
+        # fiecare tic (procesor consumat degeaba, pâlpâire la cercuri și săgeți).
+        if self._visible and primitive == self._drawn:
+            return
+        self._drawn = None
+
         kind = primitive["kind"]
         x, y, w, h = primitive["rect"]
 
@@ -243,6 +251,7 @@ class ShapeWindow:
             self.window.update_idletasks()
             make_passthrough(self.window)
             self._styled = True
+        self._drawn = dict(primitive)
 
     def _safe_shape(self, shape: str, box, color: str, thickness: int) -> None:
         creator = getattr(self.canvas, f"create_{shape}")
@@ -315,10 +324,6 @@ class ShapePool:
                 logger.error("Nu s-a putut crea fereastra de formă: %s", exc)
                 return None
         return self._windows[index]
-
-    def hide_all(self) -> None:
-        for window in self._windows:
-            window.hide()
 
     def destroy(self) -> None:
         for window in self._windows:

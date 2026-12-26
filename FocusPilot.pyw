@@ -7,11 +7,10 @@ Punct de intrare fără consolă CMD (.pyw).
 
 import os
 import sys
-import datetime
 import logging
 import logging.handlers
 import tkinter as tk
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
@@ -68,7 +67,7 @@ sys.excepthook = handle_uncaught_exception
 from core.config_manager import ConfigManager                       # noqa: E402
 from core.rule_engine import RuleEngine, CAPABILITIES               # noqa: E402
 from core.monitor_engine import (                                   # noqa: E402
-    MonitorEngine, get_foreground_window_info, get_virtual_screen_bounds,
+    MonitorEngine, get_virtual_screen_bounds,
     enumerate_content_windows, visible_part,
 )
 from core.keep_awake import enable_keep_awake, disable_keep_awake   # noqa: E402
@@ -265,6 +264,8 @@ class FocusPilotApp:
             self.monitor.pause()
 
         self.tray.refresh()
+        # Pauza pornită din tray trebuie să se vadă și în fereastra principală.
+        self.root.after(0, self.dashboard.sync_pause)
         return not enabled_now
 
     # ── Testarea unei reguli ─────────────────────────────────────────────────
@@ -325,7 +326,7 @@ class FocusPilotApp:
                         f"Textul a fost găsit pe „{window['title'][:50]}”, dar poziția "
                         "lui pe ecran nu a putut fi determinată (apare doar în titlu "
                         "sau într-un element care nu expune text).\n\n"
-                        "Chenarul e desenat la poziția configurată în secțiunea 4. "
+                        "Chenarul e desenat la poziția configurată în fila „Poziție”. "
                         "Folosiți „Alege Interactiv de pe Ecran” pentru o poziție exactă.")
                 return result.geometry, note, warning
 

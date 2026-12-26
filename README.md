@@ -13,7 +13,7 @@
    - Opțiune `Start with Windows` direct din interfață (registru Windows `Run`).
 
 2. **Meniu Bogat în System Tray (Click Dreapta)**:
-   - 🖥️ **Deschide Dashboard** (panou principal)
+   - 🖥️ **Deschide Dashboard** (lista regulilor)
    - ➕ **Creează regulă nouă**
    - 📋 **Reguli Existente** (submeniu dinamic cu fiecare regulă, bifă activ/inactiv și comutare la clic)
    - ⏸️ / ▶️ **Pauză / Reia monitorizarea**
@@ -87,8 +87,6 @@ conține aceleași reguli, așa că e ignorat de git din același motiv.
 
 ```
 FocusPilot/
-├── PROMPT_MASTER_SPECIFICATION.md  # Specificație completă și prompt master
-├── PROMPT_MASTER.txt               # Format text pentru copiere în alt asistent AI
 ├── README.md                       # Acest ghid
 ├── requirements.txt                # Dependențe
 ├── .gitignore                      # Reguli ignorare Git
@@ -99,11 +97,16 @@ FocusPilot/
 ├── core/
 │   ├── config_manager.py           # Persistență JSON și setări
 │   ├── rule_engine.py              # Evaluator de condiții Excel-like
+│   ├── probe_engine.py             # Câmpuri, condiții și marcaje
+│   ├── mark_geometry.py            # Marcaj → primitive de desen
 │   ├── monitor_engine.py           # Scanner de fundal pe 3 ecrane
 │   ├── autostart.py                # Integrare Windows Registry Run
 │   └── keep_awake.py               # SetThreadExecutionState
 ├── ui/
-│   ├── theme.py                    # Paletă culori corporate (Dark & Light)
+│   ├── theme.py                    # Paletă culori (Dark & Light)
+│   ├── widgets.py                  # Stil și componente comune
+│   ├── condition_builder.py        # Panoul de câmpuri și condiții
+│   ├── shape_overlay.py            # Ferestrele care desenează marcajele
 │   ├── tray_manager.py             # Meniu System Tray pystray
 │   ├── main_window.py              # Dashboard configurare reguli
 │   ├── rule_editor_dialog.py       # Editor reguli cu Live Preview
@@ -170,7 +173,7 @@ Regulile scrise înainte continuă să funcționeze neschimbat.
 ## 🧪 Teste
 
 ```powershell
-python tests/run_all.py               # tot (190 teste Python + 20 JavaScript)
+python tests/run_all.py               # tot (200 teste Python + 20 JavaScript)
 ```
 
 Sau separat:
@@ -178,6 +181,7 @@ Sau separat:
 ```powershell
 python tests/test_rule_engine.py      # motorul de reguli
 python tests/test_probe_engine.py     # câmpuri, condiții, marcaje
+python tests/test_interface.py         # ferestre și redesenare (ferestrele cer tkinter)
 python tests/test_examples.py          # regulile-exemplu din documentație
 python tests/test_browser_injection.py  # injectarea CDP (+ 2 teste pe browser real)
 node   tests/test_userscript.js       # logica de potrivire din browser
@@ -192,7 +196,7 @@ ca un exemplu din ghid să nu poată fi unul care nu funcționează.
 
 ## 🔧 Dacă o regulă nu se declanșează
 
-Apasă **🔍 Diagnosticare Live** în editorul de reguli. Butonul rulează
+Apasă **Diagnosticare live** în editorul de reguli. Butonul rulează
 *exact același motor* ca monitorizarea, pe toate ferestrele deschise, și spune
 pentru fiecare ce filtru a trecut și ce filtru a picat.
 

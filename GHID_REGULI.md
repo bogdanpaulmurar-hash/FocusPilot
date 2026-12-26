@@ -32,10 +32,10 @@ FocusPilot face peste ecran ce face formatarea condițională în Excel:
 Există două feluri de reguli, și poți folosi oricare:
 
 - **Regulă simplă** — „dacă textul *X* apare pe ecran, marchează-l". Se
-  configurează în secțiunile 1–4 din editor.
+  configurează în filele „Declanșator”, „Aspect” și „Poziție” din editor.
 - **Regulă pe condiții** — „dacă câmpul *status* este *Wait for Merge* **și**
   câmpul *cantitate* este mai mare decât *0*, încercuiește *cantitate*". Se
-  configurează în secțiunea 4b.
+  configurează în fila „Condiții pe câmpuri”.
 
 Regulile existente, scrise înainte, continuă să funcționeze neschimbat.
 
@@ -45,18 +45,18 @@ Regulile existente, scrise înainte, continuă să funcționeze neschimbat.
 
 Cel mai scurt drum de la zero la ceva care funcționează.
 
-1. **Dashboard → ➕ Adaugă Regulă Nouă**
+1. **Fereastra principală → + Regulă nouă**
 2. **Nume:** `Categorie greșită în TIMA`
 3. **Titlu Fereastră / Tab:** `*TIMA*`
    Un cuvânt fără `*` devine automat `*cuvânt*`.
 4. **Aplicație / Browser:** `browser (Edge + Chrome)`
 5. **Condiție Text:** `Conține text (Contains)`
 6. **Criteriu Text #1:** `Please change category`
-7. **Secțiunea 3:** bifează chenar, alege culoarea, scrie textul badge-ului.
-8. **Secțiunea 4 → 🎯 Alege Interactiv de pe Ecran** — trage un dreptunghi
+7. **Fila „Aspect”:** bifează chenar, alege culoarea, scrie textul badge-ului.
+8. **Fila „Poziție” → 🎯 Alege Interactiv de pe Ecran** — trage un dreptunghi
    peste zona respectivă. Se salvează coordonatele și o captură a zonei.
-9. **🔍 Diagnosticare Live** — verifică *acum* dacă regula se declanșează.
-10. **💾 Salvează Regula**
+9. **Diagnosticare live** — verifică *acum* dacă regula se declanșează.
+10. **Salvează regula**
 
 ### Condițiile de text
 
@@ -85,7 +85,7 @@ alege relația **OR** (oricare) sau **AND** (toate).
 
 Pentru „dacă câmpul X are valoarea Z **și** câmpul Y are valoarea C".
 
-Se completează în trei pași, în ordine, în **secțiunea 4b**:
+Se completează în trei pași, în ordine, în fila **„Condiții pe câmpuri”**:
 
 ```
 ┌─ 1. CÂMPURI ─────────────────────────────────────────────────┐
@@ -122,7 +122,7 @@ singure.
 6. Relația dintre condiții: `AND (toate simultan)`.
 7. **➕ Adaugă Marcaj.** Alege `cantitate`, forma `Cerc / elipsă`, culoarea roșu.
 8. Adaugă câte marcaje vrei, pe câmpuri diferite.
-9. **🔍 Diagnosticare Live** — arată, condiție cu condiție, ce valoare s-a citit.
+9. **Diagnosticare live** — arată, condiție cu condiție, ce valoare s-a citit.
 
 ---
 
@@ -521,7 +521,7 @@ Atrage atenția exact când o valoare s-a modificat față de scanarea anterioar
 1. Oprește FocusPilot din tray (**❌ Ieșire**).
 2. Deschide `config.json` și copiază regulile dorite în lista `rules`.
 3. Pornește FocusPilot.
-4. Deschide fiecare regulă în editor și apasă **🔍 Diagnosticare Live**.
+4. Deschide fiecare regulă în editor și apasă **Diagnosticare live**.
 5. Ajustează etichetele și coordonatele pentru ecranele tale.
 
 Etichetele din exemple (`Status`, `Quantity`, `Total`, `Cost Center`) sunt
@@ -531,7 +531,7 @@ exemple: înlocuiește-le cu textele reale din aplicațiile tale.
 
 ## 10. Când o regulă nu se declanșează
 
-**Apasă 🔍 Diagnosticare Live în editor.** Rulează *exact același motor* ca
+**Apasă Diagnosticare live în editor.** Rulează *exact același motor* ca
 monitorizarea, pe toate ferestrele deschise, și spune pentru fiecare ce filtru a
 trecut și ce a picat. Pentru regulile pe condiții arată fiecare condiție cu
 valoarea citită efectiv:

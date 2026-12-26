@@ -7,12 +7,13 @@ Keep Awake (Sistem treaz), Interval de scanare și Temă Siemens (Dark / Light).
 import logging
 import tkinter as tk
 from tkinter import ttk, messagebox
-from typing import Dict, Any, Optional, Callable
+from typing import Any, Optional, Callable
 
 from core.config_manager import ConfigManager
 from core.autostart import set_autostart, is_autostart_enabled
 from core.keep_awake import enable_keep_awake, disable_keep_awake
 from integrations.playwright_highlighter import parse_port, LAUNCH_HINT
+from ui import widgets
 from ui.theme import get_theme, FONT_TITLE, FONT_SUBTITLE, FONT_BODY, FONT_BODY_BOLD, FONT_SMALL
 
 logger = logging.getLogger(__name__)
@@ -36,24 +37,31 @@ class SettingsDialog:
 
     def _build_ui(self) -> None:
         self.dialog = tk.Toplevel(self.parent)
-        self.dialog.title("⚙️ Setări Generale FocusPilot")
-        self.dialog.geometry("560x720")
-        self.dialog.resizable(False, False)
+        self.dialog.title("Setări FocusPilot")
+        # Redimensionabil și derulabil: la înălțimea fixă de 720 px butonul de
+        # salvare ieșea din ecran pe un laptop cu scalare.
+        height = min(740, self.dialog.winfo_screenheight() - 90)
+        self.dialog.geometry(f"580x{height}")
+        self.dialog.minsize(560, 420)
         self.dialog.configure(bg=self.theme["bg_main"])
         self.dialog.transient(self.parent)
         self.dialog.grab_set()
 
-        content = tk.Frame(self.dialog, bg=self.theme["bg_main"], padx=20, pady=16)
+        footer = tk.Frame(self.dialog, bg=self.theme["bg_main"], padx=20, pady=12)
+        footer.pack(side="bottom", fill="x")
+        area, scrolled = widgets.scroll_area(self.dialog, self.theme)
+        area.pack(fill="both", expand=True)
+        content = tk.Frame(scrolled, bg=self.theme["bg_main"], padx=20, pady=16)
         content.pack(fill="both", expand=True)
 
         # Header
         tk.Label(
-            content, text="⚙️ Preferințe și Comportament Sistem",
+            content, text="Setări",
             font=FONT_TITLE, bg=self.theme["bg_main"], fg=self.theme["accent"]
         ).pack(anchor="w", pady=(0, 4))
 
         tk.Label(
-            content, text="Configurați pornirea cu Windows, modul silențios în tray și rata de scanare.",
+            content, text="Pornire, scanare, aspect și browser.",
             font=FONT_SMALL, bg=self.theme["bg_main"], fg=self.theme["fg_secondary"]
         ).pack(anchor="w", pady=(0, 14))
 
@@ -102,16 +110,16 @@ class SettingsDialog:
         current_poll = self.cfg.get_setting("poll_interval_sec", 1.0)
         self.var_poll = tk.DoubleVar(value=current_poll)
         scale_poll = tk.Scale(
-            row_poll, from_=0.2, to=3.0, resolution=0.1, orient="horizontal",
+            row_poll, from_=0.25, to=3.0, resolution=0.1, orient="horizontal",
             variable=self.var_poll, bg=self.theme["bg_card"], fg=self.theme["fg_primary"],
-            highlightthickness=0, length=180
+            highlightthickness=0, length=180, troughcolor=self.theme["bg_input"]
         )
         scale_poll.pack(side="right")
 
         # Temă
         row_theme = tk.Frame(card2, bg=self.theme["bg_card"])
         row_theme.pack(fill="x", pady=6)
-        tk.Label(row_theme, text="Temă Interfață (Siemens Style):", font=FONT_BODY, bg=self.theme["bg_card"], fg=self.theme["fg_primary"]).pack(side="left")
+        tk.Label(row_theme, text="Temă interfață:", font=FONT_BODY, bg=self.theme["bg_card"], fg=self.theme["fg_primary"]).pack(side="left")
 
         self.var_theme = tk.StringVar(value=self.theme_name)
         cb_theme = ttk.Combobox(row_theme, textvariable=self.var_theme, values=["dark", "light"], state="readonly", width=12)
@@ -149,19 +157,13 @@ class SettingsDialog:
         self.lbl_cdp_status.pack(anchor="w", pady=(2, 0))
         self._refresh_cdp_status()
 
-        # Buton Salvează
-        btn_row = tk.Frame(content, bg=self.theme["bg_main"])
-        btn_row.pack(fill="x", pady=(16, 0))
-
-        btn_save = tk.Button(
-            btn_row, text="💾 Salvează și Închide", font=FONT_BODY_BOLD,
-            bg=self.theme["primary_btn"], fg="#FFFFFF", relief="flat",
-            padx=20, pady=6, command=self._save_settings
-        )
-        btn_save.pack(side="right")
+        widgets.button(footer, self.theme, "Salvează și închide", self._save_settings,
+                       "primary").pack(side="right")
+        widgets.button(footer, self.theme, "Anulează", self.dialog.destroy
+                       ).pack(side="right", padx=(0, 8))
 
     def _create_card(self, parent: tk.Widget, title: str) -> tk.Frame:
-        card = tk.Frame(parent, bg=self.theme["bg_card"], bd=1, relief="solid")
+        card = tk.Frame(parent, bg=self.theme["bg_card"], highlightthickness=1, highlightbackground=self.theme["border"])
         card.pack(fill="x", pady=8)
         lbl = tk.Label(card, text=title, font=FONT_SUBTITLE, bg=self.theme["bg_card"], fg=self.theme["accent"])
         lbl.pack(anchor="w", padx=12, pady=(10, 4))

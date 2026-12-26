@@ -30,7 +30,6 @@ DEFAULT_SETTINGS = {
     # al ferestrei active, deci sub ~0.25s scanările se suprapun; MonitorEngine
     # limitează oricum valoarea la intervalul [0.25, 5.0].
     "poll_interval_sec": 0.6,
-    "sound_alert": False,
     "global_enabled": True,
     # Injectarea regulilor în browser prin portul de depanare (CDP). Oprită
     # implicit: cere un browser pornit cu --remote-debugging-port.
@@ -217,10 +216,6 @@ class ConfigManager:
             self._data["settings"][key] = value
             if auto_save:
                 self._save_unlocked()
-
-    def get_all_settings(self) -> Dict[str, Any]:
-        with self._lock:
-            return dict(self._data.get("settings", {}))
 
     # ── Reguli ──
 

@@ -32,6 +32,7 @@ recunoaștere optică. Comparațiile numerice lucrează pe numere reale.
 
 import re
 import logging
+import functools
 import unicodedata
 from typing import Dict, Any, List, Optional, Tuple, NamedTuple
 
@@ -47,8 +48,31 @@ def fold_text(text: str, case_sensitive: bool = False) -> str:
     """
     if case_sensitive:
         return text
-    decomposed = unicodedata.normalize("NFKD", text.lower())
-    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    # Numele elementelor se repetă de la o regulă și o scanare la alta, deci
+    # forma lor se ține minte. Textul întreg al paginii nu: ar umple memoria.
+    if len(text) <= _FOLD_CACHE_MAX_LEN:
+        return _fold_short(text)
+    return _fold(text)
+
+
+def _fold(text: str) -> str:
+    """Litere mici fără diacritice."""
+    lowered = text.lower()
+    # Varianta anterioară trecea fiecare caracter printr-un generator Python,
+    # pentru tot textul paginii, la fiecare regulă și scanare: cea mai mare
+    # parte a timpului de evaluare. Textul ASCII nu are diacritice de scos, iar
+    # în rest se caută doar semnele distincte și se elimină cu `replace`.
+    if lowered.isascii():
+        return lowered
+    decomposed = unicodedata.normalize("NFKD", lowered)
+    for mark in set(decomposed):
+        if unicodedata.combining(mark):
+            decomposed = decomposed.replace(mark, "")
+    return decomposed
+
+
+_FOLD_CACHE_MAX_LEN = 400
+_fold_short = functools.lru_cache(maxsize=16384)(_fold)
 
 
 def best_text_match(items: List[Tuple[str, Rect]], needle: str,
