@@ -237,6 +237,23 @@ class TestCriteriaLogic(EngineTestCase):
 # Filtre de fereastră
 # ─────────────────────────────────────────────────────────────────────────────
 
+class TestCostulEvaluarii(unittest.TestCase):
+
+    def test_textul_paginii_se_cauta_o_singura_data_pe_criteriu(self):
+        rule = {"id": "r", "trigger": {"search_text": "alfa", "additional_criteria": ["beta"]}}
+        calls = []
+        original = RuleEngine.text_matches.__func__
+
+        def counting(cls, *args):
+            calls.append(args[0])
+            return original(cls, *args)
+
+        RuleEngine.text_matches = classmethod(counting)
+        self.addCleanup(setattr, RuleEngine, "text_matches", classmethod(original))
+        RuleEngine.evaluate(rule, {"hwnd": None, "title": "alfa beta", "rect": (0, 0, 800, 600)})
+        self.assertEqual(calls, ["alfa", "beta"])
+
+
 class TestWindowFilters(EngineTestCase):
 
     def _rule(self, **trigger):

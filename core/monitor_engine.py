@@ -32,7 +32,6 @@ from core.config_manager import ConfigManager
 from core.rule_engine import (
     RuleEngine,
     CAPABILITIES,
-    capture_window_text,
     invalidate_snapshot_cache,
     pop_capture_stats,
 )
@@ -333,7 +332,6 @@ class MonitorEngine:
 
         self._last_cues_signature = ""
         self._rule_start_times: Dict[str, float] = {}
-        self._last_reason: Dict[str, str] = {}
         self._warned_missing_deps = False
         self._last_foreground: Optional[int] = None
 
@@ -379,13 +377,8 @@ class MonitorEngine:
         """Apelat când utilizatorul salvează o regulă: repornește evaluarea curată."""
         invalidate_snapshot_cache()
         self._rule_start_times.clear()
-        self._last_reason.clear()
         self._last_cues_signature = ""
         logger.info("MonitorEngine: reguli reîncărcate.")
-
-    def last_reason_for(self, rule_id: str) -> str:
-        """Ultima explicație de evaluare pentru o regulă, pentru diagnostic."""
-        return self._last_reason.get(rule_id, "")
 
     # ── Bucla de scanare ─────────────────────────────────────────────────────
 
@@ -540,9 +533,6 @@ class MonitorEngine:
                 elapsed = 0.0
                 logger.info("[REGULĂ] '%s' declanșată pe '%s' — %s",
                             rule.get("name"), win_info["title"][:50], result.reason)
-
-            if result.reason != self._last_reason.get(rule_id):
-                self._last_reason[rule_id] = result.reason
 
             if sequence_done:
                 return None

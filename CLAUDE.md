@@ -22,7 +22,7 @@ dubluri, iar textul „citit de pe ecran" e furnizat direct de test.
 ## Verificare — rulează asta la fiecare modificare
 
 ```bash
-python tests/run_all.py          # 190 teste Python + 20 JavaScript
+python tests/run_all.py          # 200 teste Python + 20 JavaScript
 ```
 
 Separat, când lucrezi punctual:
@@ -31,6 +31,7 @@ Separat, când lucrezi punctual:
 python tests/test_rule_engine.py    # filtre, condiții text, geometrie
 python tests/test_probe_engine.py   # câmpuri, operatori, marcaje
 python tests/test_examples.py       # regulile din GHID_REGULI.md
+python tests/test_interface.py      # ferestre (pe Linux cu xvfb-run) și redesenare
 python tests/test_browser_injection.py  # injectarea CDP; 2 teste pe browser real
 node   tests/test_userscript.js     # logica din userscript-ul generat
 ```
@@ -56,6 +57,7 @@ dezactiva testul, actualizează ghidul.
 | `core/config_manager.py` | `config.json`, thread-safe; la prima pornire îl creează din `config.example.json` |
 | `ui/shape_overlay.py` | ferestrele care desenează efectiv |
 | `ui/overlay_cue.py` | orchestrarea reperelor, animația de pulsare |
+| `ui/widgets.py` | stilul comun (ttk, hover, rotiță) și componentele; culorile în `ui/theme.py` |
 | `ui/condition_builder.py` | panoul de câmpuri / condiții / marcaje |
 | `ui/rule_editor_dialog.py` | editorul de reguli, diagnosticarea live |
 | `ui/interactive_picker.py` | selectorul de pe ecran (zonă sau punct) |
@@ -89,6 +91,9 @@ teste sau în documentație.
 **Chenarul = patru bare opace, nu un dreptunghi transparent.** O suprafață opacă
 rămâne vizibilă peste conținutul accelerat GPU din Chrome și Edge, unde
 transparența DWM nu e redată corect. Vezi `mark_geometry.expand_mark`.
+
+**Forma neschimbată nu se redesenează.** `ShapeWindow.draw` iese dacă primitiva e
+aceeași și fereastra e vizibilă; bucla de pulsare o cheamă de ~7 ori pe secundă.
 
 **Click-through cere `WS_EX_LAYERED` împreună cu `WS_EX_TRANSPARENT`.** Singur,
 `WS_EX_TRANSPARENT` nu oprește testarea la click. Plus `WS_EX_NOACTIVATE`, altfel

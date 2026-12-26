@@ -4,10 +4,9 @@ Gestionează prezența permanentă în Windows System Tray, meniul bogat la clic
 submeniul dinamic cu regulile existente și comutarea rapidă.
 """
 
-import os
 import logging
 import threading
-from typing import Dict, Any, List, Optional, Callable
+from typing import Optional, Callable
 
 from PIL import Image, ImageDraw
 import pystray

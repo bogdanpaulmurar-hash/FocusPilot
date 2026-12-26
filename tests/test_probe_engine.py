@@ -69,6 +69,17 @@ def window(title="Portal", process="chrome.exe", url="", hwnd=1):
 # Interpretarea numerelor din texte de interfață
 # ─────────────────────────────────────────────────────────────────────────────
 
+class TestFoldText(unittest.TestCase):
+
+    def test_diacritice_romanesti_si_ligaturi(self):
+        for text, expected in (("Închis ȘI Așteptare", "inchis si asteptare"),
+                               ("COMANDĂ Țintă", "comanda tinta"),
+                               ("\ufb01\u0219ier", "fisier"),
+                               ("Plain ASCII 42", "plain ascii 42")):
+            self.assertEqual(probe_engine.fold_text(text), expected)
+            self.assertEqual(probe_engine.fold_text(text * 100), expected * 100)
+
+
 class TestParseNumber(unittest.TestCase):
 
     def test_plain(self):

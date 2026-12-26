@@ -1,20 +1,52 @@
 """
-FocusPilot — Main Dashboard Window
-Interfață principală modernă în stil corporativ Siemens:
-Listă reguli, configurare rapidă, previzualizare, comutare Dark/Light și minimizare în Tray.
+FocusPilot — Fereastra principală
+Lista regulilor cu acțiunile lor, pauză, temă și setări.
 """
 
 import logging
 import tkinter as tk
-from tkinter import ttk, messagebox
-from typing import Dict, Any, List, Optional, Callable
+from tkinter import messagebox
+from typing import Dict, Any, Optional, Callable
 
+from core import probe_engine
 from core.config_manager import ConfigManager
-from ui.theme import get_theme, FONT_TITLE, FONT_SUBTITLE, FONT_BODY, FONT_BODY_BOLD, FONT_SMALL, FONT_ICON
+from ui import widgets
+from ui.theme import get_theme, FONT_TITLE, FONT_SUBTITLE, FONT_BODY_BOLD, FONT_SMALL
 from ui.rule_editor_dialog import RuleEditorDialog
 from ui.settings_dialog import SettingsDialog
 
 logger = logging.getLogger(__name__)
+
+ARROWS = {"right": "➔", "left": "⬅", "down": "⬇", "up": "⬆"}
+
+
+def _count(number: int, one: str, many: str) -> str:
+    return f"{number} {one if number == 1 else many}"
+
+
+def describe_rule(rule: Dict[str, Any]) -> str:
+    """O frază despre când se declanșează regula, pentru lista de reguli."""
+    trigger = rule.get("trigger", {})
+    parts = []
+    if probe_engine.uses_conditions(rule):
+        parts.append(_count(len(rule["conditions"]), "condiție", "condiții") + " pe "
+                     + _count(len(rule["probes"]), "câmp", "câmpuri"))
+    else:
+        text = str(trigger.get("search_text", "") or "")
+        if text:
+            shown = text if len(text) <= 48 else text[:47] + "…"
+            parts.append(f"Când apare „{shown}”")
+
+    title = str(trigger.get("window_title_pattern", "") or "")
+    if title and title != "*":
+        parts.append(f"fereastra {title}")
+    url = str(trigger.get("url_pattern", "") or "")
+    if url and url != "*":
+        parts.append(f"adresa {url}")
+    process = str(trigger.get("process_name", "") or "")
+    parts.append({"": "orice aplicație", "*": "orice aplicație",
+                  "browser": "orice browser"}.get(process, process))
+    return "  ·  ".join(parts)
 
 
 class MainWindow:
@@ -38,132 +70,86 @@ class MainWindow:
 
         self.theme_name = self.cfg.get_setting("theme", "dark")
         self.theme = get_theme(self.theme_name)
+        self.body: Optional[tk.Frame] = None
+
+        self.root.title("FocusPilot")
+        self.root.geometry("900x640")
+        self.root.minsize(760, 500)
+        # La închiderea ferestrei, doar o ascundem în Tray (nu oprim aplicația)
+        self.root.protocol("WM_DELETE_WINDOW", self.hide)
 
         self._build_ui()
         self.refresh_rules_list()
 
+    # ── Construcție ──────────────────────────────────────────────────────────
+
     def _build_ui(self) -> None:
-        self.root.title("FocusPilot — Smart Screen & Browser Conditional Formatter")
-        self.root.geometry("880x620")
-        self.root.minsize(760, 500)
-        self.root.configure(bg=self.theme["bg_main"])
+        """
+        Construiește (sau reconstruiește) tot conținutul. La schimbarea temei
+        varianta anterioară recolora doar lista, iar antetul, bara de butoane
+        și bara de stare rămâneau în tema veche.
+        """
+        theme = self.theme
+        widgets.apply_theme(self.root, theme)
+        self.root.configure(bg=theme["bg_main"])
+        # Un cadru propriu: root mai are copii (ferestrele overlay și
+        # dialogurile), care nu trebuie distruși la reconstruire.
+        if self.body is not None:
+            self.body.destroy()
+        self.body = tk.Frame(self.root, bg=theme["bg_main"])
+        self.body.pack(fill="both", expand=True)
 
-        # La închiderea ferestrei, doar o ascundem în Tray (nu oprim aplicația)
-        self.root.protocol("WM_DELETE_WINDOW", self.hide)
+        header = tk.Frame(self.body, bg=theme["bg_main"], padx=20, pady=14)
+        header.pack(fill="x")
+        widgets.button(header, theme, "Setări", self._open_settings).pack(side="right")
+        widgets.button(header, theme,
+                       "Temă deschisă" if self.theme_name == "dark" else "Temă întunecată",
+                       self._toggle_theme).pack(side="right", padx=8)
+        self.btn_pause = widgets.button(header, theme, "", self._handle_toggle_pause)
+        self.btn_pause.pack(side="right")
+        tk.Label(header, text="FocusPilot", font=("Segoe UI", 17, "bold"),
+                 bg=theme["bg_main"], fg=theme["fg_primary"]).pack(side="left")
+        tk.Frame(self.body, bg=theme["accent"], height=2).pack(fill="x")
 
-        # ── Bara de Navigare Superioară (Header) ──
-        nav_bar = tk.Frame(self.root, bg=self.theme["primary_btn"], height=56, padx=16)
-        nav_bar.pack(fill="x")
-        nav_bar.pack_propagate(False)
+        toolbar = tk.Frame(self.body, bg=theme["bg_main"], padx=20, pady=12)
+        toolbar.pack(fill="x")
+        tk.Label(toolbar, text="Reguli", font=FONT_TITLE, bg=theme["bg_main"],
+                 fg=theme["fg_primary"]).pack(side="left")
+        self.lbl_count = tk.Label(toolbar, text="", font=FONT_SMALL, bg=theme["bg_main"],
+                                  fg=theme["fg_secondary"])
+        self.lbl_count.pack(side="left", padx=10)
+        widgets.button(toolbar, theme, "+ Regulă nouă", self._add_rule, "primary",
+                       font=FONT_BODY_BOLD).pack(side="right")
 
-        # Logo / Titlu
-        title_box = tk.Frame(nav_bar, bg=self.theme["primary_btn"])
-        title_box.pack(side="left", fill="y")
+        # Bara de stare se împachetează înaintea listei, ca să nu fie împinsă
+        # în afara ferestrei când aceasta e micșorată.
+        status = tk.Frame(self.body, bg=theme["bg_card"], padx=20, pady=6)
+        status.pack(side="bottom", fill="x")
+        self.lbl_status = tk.Label(status, text="", font=FONT_SMALL, bg=theme["bg_card"])
+        self.lbl_status.pack(side="left")
 
-        tk.Label(
-            title_box, text="🎯 FocusPilot", font=("Segoe UI", 14, "bold"),
-            bg=self.theme["primary_btn"], fg="#FFFFFF"
-        ).pack(side="left", pady=10)
+        area, self.rules_frame = widgets.scroll_area(self.body, theme)
+        area.pack(fill="both", expand=True, padx=(20, 6))
 
-        tk.Label(
-            title_box, text=" | Smart Visual Cue & Conditional Formatter",
-            font=("Segoe UI", 10), bg=self.theme["primary_btn"], fg="#B4D7DC"
-        ).pack(side="left", pady=13, padx=(6, 0))
+        self.sync_pause()
 
-        # Butoane Header Dreapta
-        btn_box = tk.Frame(nav_bar, bg=self.theme["primary_btn"])
-        btn_box.pack(side="right", fill="y")
+    def sync_pause(self) -> None:
+        """
+        Butonul și bara de stare arată starea reală. Varianta anterioară le
+        schimba doar la clic aici: o pauză din tray sau de la pornire rămânea
+        afișată ca „Monitorizare activă".
+        """
+        paused = not self.cfg.get_setting("global_enabled", True)
+        self.btn_pause.configure(
+            text="Reia monitorizarea" if paused else "Pauză",
+            bg=self.theme["orange"] if paused else self.theme["bg_hover"],
+            fg="#FFFFFF" if paused else self.theme["fg_primary"])
+        self.lbl_status.configure(
+            text="● Monitorizare în pauză" if paused
+            else "● Monitorizare activă pe toate monitoarele",
+            fg=self.theme["orange"] if paused else self.theme["green"])
 
-        self.btn_pause = tk.Button(
-            btn_box, text="⏸️ Pauză", font=FONT_BODY_BOLD,
-            bg=self.theme["accent"], fg="#FFFFFF", relief="flat",
-            padx=12, pady=3, command=self._handle_toggle_pause
-        )
-        self.btn_pause.pack(side="left", padx=6, pady=12)
-
-        btn_theme = tk.Button(
-            btn_box, text="🌓 Temă", font=FONT_BODY,
-            bg="#004B52", fg="#FFFFFF", relief="flat",
-            padx=10, pady=3, command=self._toggle_theme
-        )
-        btn_theme.pack(side="left", padx=6, pady=12)
-
-        btn_settings = tk.Button(
-            btn_box, text="⚙️ Setări", font=FONT_BODY,
-            bg="#004B52", fg="#FFFFFF", relief="flat",
-            padx=10, pady=3, command=self._open_settings
-        )
-        btn_settings.pack(side="left", padx=6, pady=12)
-
-        # ── Bara de Acțiuni Secundară (Sub-Header) ──
-        sub_bar = tk.Frame(self.root, bg=self.theme["bg_main"], padx=16, pady=12)
-        sub_bar.pack(fill="x")
-
-        tk.Label(
-            sub_bar, text="Reguli de Formatare Condițională Active pe Ecrane",
-            font=FONT_SUBTITLE, bg=self.theme["bg_main"], fg=self.theme["fg_primary"]
-        ).pack(side="left")
-
-        btn_add = tk.Button(
-            sub_bar, text="➕ Adaugă Regulă Nouă", font=FONT_BODY_BOLD,
-            bg=self.theme["primary_btn"], fg="#FFFFFF", relief="flat",
-            padx=14, pady=5, command=self._add_rule
-        )
-        btn_add.pack(side="right")
-
-        btn_demo = tk.Button(
-            sub_bar, text="👁️ Testează Repere Vizuale (Demo)", font=FONT_BODY,
-            bg=self.theme["bg_card"], fg=self.theme["fg_primary"], relief="flat",
-            padx=12, pady=5, command=self._test_demo_cues
-        )
-        btn_demo.pack(side="right", padx=(0, 10))
-
-        # ── Zona Centrală: Listă Carduri Reguli (Derulabilă) ──
-        container = tk.Frame(self.root, bg=self.theme["bg_main"], padx=16)
-        container.pack(fill="both", expand=True)
-
-        self.canvas = tk.Canvas(container, bg=self.theme["bg_main"], highlightthickness=0)
-        self.scrollbar = ttk.Scrollbar(container, orient="vertical", command=self.canvas.yview)
-        self.rules_frame = tk.Frame(self.canvas, bg=self.theme["bg_main"])
-
-        self.rules_frame.bind(
-            "<Configure>",
-            lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all"))
-        )
-        self.canvas_window = self.canvas.create_window((0, 0), window=self.rules_frame, anchor="nw")
-        self.canvas.configure(yscrollcommand=self.scrollbar.set)
-
-        self.canvas.bind("<Configure>", self._on_canvas_configure)
-
-        # Suport pentru scroll oriunde cu rotița mouse-ului (Mouse Wheel Scroll)
-        def _on_mousewheel(event):
-            delta = -1 * (event.delta // 120) if event.delta else 1
-            self.canvas.yview_scroll(delta, "units")
-
-        self.canvas.bind_all("<MouseWheel>", _on_mousewheel)
-
-        self.scrollbar.pack(side="right", fill="y")
-        self.canvas.pack(side="left", fill="both", expand=True)
-
-        # ── Bara de Stare Inferioară (Status Bar) ──
-        self.status_bar = tk.Frame(self.root, bg=self.theme["bg_card"], height=32, padx=16)
-        self.status_bar.pack(fill="x", side="bottom")
-        self.status_bar.pack_propagate(False)
-
-        self.lbl_status = tk.Label(
-            self.status_bar, text="● Monitorizare activă pe 3 ecrane",
-            font=FONT_SMALL, bg=self.theme["bg_card"], fg=self.theme["green"]
-        )
-        self.lbl_status.pack(side="left", pady=6)
-
-        self.lbl_count = tk.Label(
-            self.status_bar, text="0 reguli configurate",
-            font=FONT_SMALL, bg=self.theme["bg_card"], fg=self.theme["fg_secondary"]
-        )
-        self.lbl_count.pack(side="right", pady=6)
-
-    def _on_canvas_configure(self, event) -> None:
-        self.canvas.itemconfig(self.canvas_window, width=event.width)
+    # ── Lista de reguli ──────────────────────────────────────────────────────
 
     def refresh_rules_list(self) -> None:
         """Reconstruiește lista de carduri pentru regulile din configurație."""
@@ -171,158 +157,104 @@ class MainWindow:
             child.destroy()
 
         rules = self.cfg.get_rules()
-        active_count = sum(1 for r in rules if r.get("enabled", True))
-        self.lbl_count.configure(text=f"{active_count} active din {len(rules)} reguli")
+        active = sum(1 for r in rules if r.get("enabled", True))
+        self.lbl_count.configure(text=f"{active} active din {len(rules)}")
 
         if not rules:
-            empty_box = tk.Frame(self.rules_frame, bg=self.theme["bg_card"], bd=1, relief="solid", padx=20, pady=30)
-            empty_box.pack(fill="x", pady=20)
-            tk.Label(
-                empty_box, text="Nu există nicio regulă definită.",
-                font=FONT_SUBTITLE, bg=self.theme["bg_card"], fg=self.theme["fg_primary"]
-            ).pack()
-            tk.Label(
-                empty_box, text="Faceți clic pe '➕ Adaugă Regulă Nouă' pentru a crea prima formatare condițională.",
-                font=FONT_SMALL, bg=self.theme["bg_card"], fg=self.theme["fg_secondary"]
-            ).pack(pady=(4, 0))
+            box = widgets.card(self.rules_frame, self.theme, padx=20, pady=36)
+            box.pack(fill="x", pady=8, padx=(0, 8))
+            tk.Label(box, text="Nicio regulă încă", font=FONT_SUBTITLE,
+                     bg=self.theme["bg_card"], fg=self.theme["fg_primary"]).pack()
+            tk.Label(box, text="Apasă „+ Regulă nouă” și alege ce text sau câmp "
+                               "vrei să nu-ți scape.",
+                     font=FONT_SMALL, bg=self.theme["bg_card"],
+                     fg=self.theme["fg_secondary"]).pack(pady=(6, 0))
             return
 
         for index, rule in enumerate(rules):
-            self._render_rule_card(rule, index=index, total=len(rules))
+            self._render_rule_card(rule, index, len(rules))
 
-    def _render_rule_card(self, rule: Dict[str, Any], index: int = 0, total: int = 1) -> None:
-        """Afișează o regulă ca un card elegant cu detalii, ordonare secvențială și acțiuni rapide."""
+    def _render_rule_card(self, rule: Dict[str, Any], index: int, total: int) -> None:
+        theme = self.theme
         rule_id = rule.get("id", "")
-        is_enabled = rule.get("enabled", True)
+        enabled = rule.get("enabled", True)
 
-        card = tk.Frame(self.rules_frame, bg=self.theme["bg_card"], bd=1, relief="solid", padx=12, pady=10)
-        card.pack(fill="x", pady=6)
+        card = widgets.card(self.rules_frame, theme, padx=14, pady=10)
+        card.pack(fill="x", pady=5, padx=(0, 8))
 
-        # Dublu-clic pe card deschide direct dialogul de editare
-        card.bind("<Double-Button-1>", lambda e, r=rule: self._edit_rule(r))
+        top = tk.Frame(card, bg=theme["bg_card"])
+        top.pack(fill="x")
 
-        # Rândul 1: Index Ordine + Toggle activ + Nume + Butoane acțiune + Butoane Ordine ▲/▼
-        top_row = tk.Frame(card, bg=self.theme["bg_card"])
-        top_row.pack(fill="x")
-        top_row.bind("<Double-Button-1>", lambda e, r=rule: self._edit_rule(r))
+        pill = widgets.button(
+            top, theme, "● Activă" if enabled else "○ Oprită",
+            lambda: self._toggle_rule(rule_id), small=True, width=8,
+            bg=theme["green"] if enabled else theme["bg_hover"],
+            fg="#FFFFFF" if enabled else theme["fg_secondary"])
+        pill.pack(side="left", padx=(0, 10))
 
-        # Badge număr de ordine în succesiune: [#1], [#2]
-        lbl_order = tk.Label(
-            top_row, text=f"#{index + 1}", font=FONT_SMALL, bg="#004B52", fg="#FFFFFF",
-            padx=6, pady=2
-        )
-        lbl_order.pack(side="left", padx=(0, 6))
+        # Acțiunile se împachetează înaintea numelui: un nume lung se
+        # trunchiază, nu mai împinge butoanele în afara cardului.
+        actions = tk.Frame(top, bg=theme["bg_card"])
+        actions.pack(side="right")
+        widgets.button(actions, theme, "Testează", lambda: self.on_test_cue(rule),
+                       small=True, fg=theme["accent"]).pack(side="left")
+        widgets.button(actions, theme, "Editează", lambda: self._edit_rule(rule),
+                       small=True).pack(side="left", padx=6)
+        for text, command, allowed in (
+                ("▲", lambda: self._move_rule_up(rule_id), index > 0),
+                ("▼", lambda: self._move_rule_down(rule_id), index < total - 1)):
+            widgets.button(actions, theme, text, command, "ghost", small=True, padx=5,
+                           state="normal" if allowed else "disabled").pack(side="left")
+        widgets.button(actions, theme, "✕", lambda: self._delete_rule(rule_id),
+                       "danger", small=True, padx=8).pack(side="left", padx=(6, 0))
 
-        # Butoane reordonare sus / jos
-        btn_up = tk.Button(
-            top_row, text="▲", font=("Segoe UI", 8, "bold"), bg=self.theme["bg_hover"],
-            fg=self.theme["fg_primary"], relief="flat", padx=4, pady=1, cursor="hand2",
-            state="normal" if index > 0 else "disabled",
-            command=lambda rid=rule_id: self._move_rule_up(rid)
-        )
-        btn_up.pack(side="left", padx=(0, 2))
+        name = tk.Label(top, text=rule.get("name", "Fără nume"), font=FONT_BODY_BOLD,
+                        bg=theme["bg_card"], anchor="w",
+                        fg=theme["fg_primary"] if enabled else theme["fg_muted"])
+        name.pack(side="left", fill="x", expand=True)
 
-        btn_down = tk.Button(
-            top_row, text="▼", font=("Segoe UI", 8, "bold"), bg=self.theme["bg_hover"],
-            fg=self.theme["fg_primary"], relief="flat", padx=4, pady=1, cursor="hand2",
-            state="normal" if index < total - 1 else "disabled",
-            command=lambda rid=rule_id: self._move_rule_down(rid)
-        )
-        btn_down.pack(side="left", padx=(0, 8))
+        info = tk.Label(card, text=describe_rule(rule), font=FONT_SMALL, anchor="w",
+                        justify="left", bg=theme["bg_card"], fg=theme["fg_secondary"])
+        info.pack(fill="x", pady=(6, 0))
+        info.bind("<Configure>",
+                  lambda e: e.widget.configure(wraplength=max(200, e.width - 4)))
 
-        # Badge status vizual clar: [ACTIV] sau [INACTIV]
-        status_bg = self.theme["green"] if is_enabled else self.theme["bg_hover"]
-        status_fg = "#FFFFFF" if is_enabled else self.theme["fg_muted"]
-        status_txt = "● ACTIV" if is_enabled else "○ OPRIT"
-        lbl_badge_status = tk.Label(
-            top_row, text=status_txt, font=FONT_SMALL, bg=status_bg, fg=status_fg,
-            padx=8, pady=2, cursor="hand2"
-        )
-        lbl_badge_status.pack(side="left", padx=(0, 8))
-        lbl_badge_status.bind("<Button-1>", lambda e, rid=rule_id: self._toggle_rule(rid))
+        chips = tk.Frame(card, bg=theme["bg_card"])
+        chips.pack(fill="x", pady=(6, 0))
+        for text, dot in self._chips(rule):
+            widgets.chip(chips, theme, text, dot).pack(side="left", padx=(0, 6))
 
-        var_chk = tk.BooleanVar(value=is_enabled)
-        chk = tk.Checkbutton(
-            top_row, text=rule.get("name", "Fără nume"), variable=var_chk,
-            font=FONT_BODY_BOLD, bg=self.theme["bg_card"],
-            fg=self.theme["fg_primary"] if is_enabled else self.theme["fg_muted"],
-            selectcolor=self.theme["bg_input"], activebackground=self.theme["bg_card"],
-            cursor="hand2", command=lambda rid=rule_id: self._toggle_rule(rid)
-        )
-        chk.pack(side="left")
-        chk.bind("<Double-Button-1>", lambda e, r=rule: self._edit_rule(r))
+        for widget in (card, top, name, info, chips):
+            widget.bind("<Double-Button-1>", lambda _e, r=rule: self._edit_rule(r))
 
-        # Butoane acțiune card
-        btn_del = tk.Button(
-            top_row, text="🗑️", font=FONT_ICON, bg=self.theme["bg_card"],
-            fg=self.theme["alert_red"], relief="flat", bd=0, padx=6, cursor="hand2",
-            command=lambda rid=rule_id: self._delete_rule(rid)
-        )
-        btn_del.pack(side="right")
-
-        btn_edit = tk.Button(
-            top_row, text="✏️ Editează", font=FONT_SMALL, bg=self.theme["bg_hover"],
-            fg=self.theme["fg_primary"], relief="flat", padx=10, pady=2, cursor="hand2",
-            command=lambda r=rule: self._edit_rule(r)
-        )
-        btn_edit.pack(side="right", padx=6)
-
-        btn_test = tk.Button(
-            top_row, text="🎯 Testează", font=FONT_SMALL, bg=self.theme["bg_hover"],
-            fg=self.theme["accent"], relief="flat", padx=10, pady=2, cursor="hand2",
-            command=lambda r=rule: self.on_test_cue(r)
-        )
-        btn_test.pack(side="right", padx=6)
-
-        # Rândul 2: Informații Declanșator (Trigger info)
-        trigger = rule.get("trigger", {})
-        win_pat = trigger.get("window_title_pattern", "*")
-        url_pat = trigger.get("url_pattern", "")
-        proc = trigger.get("process_name", "") or "Orice proces"
-        txt = trigger.get("search_text", "")
-        cond = trigger.get("text_condition", "contains")
-
-        info_row = tk.Frame(card, bg=self.theme["bg_card"])
-        info_row.pack(fill="x", pady=(6, 0))
-        info_row.bind("<Double-Button-1>", lambda e, r=rule: self._edit_rule(r))
-
-        info_text = f"📍 Țintă: [{proc}] {win_pat}"
-        if url_pat and url_pat != "*":
-            info_text += f" | 🔗 URL: {url_pat}"
-        if txt:
-            info_text += f"  |  🔍 Condiție ({cond}): \"{txt[:35]}\""
-
-        lbl_info = tk.Label(
-            info_row, text=info_text, font=FONT_SMALL,
-            bg=self.theme["bg_card"], fg=self.theme["fg_secondary"]
-        )
-        lbl_info.pack(side="left")
-        lbl_info.bind("<Double-Button-1>", lambda e, r=rule: self._edit_rule(r))
-
-        # Rândul 3: Rezumat Repere Vizuale (Badge-uri stilizate)
+    @staticmethod
+    def _chips(rule: Dict[str, Any]):
+        """(text, culoare) pentru ce desenează regula."""
+        chips = []
         cue = rule.get("visual_cue", {})
-        cue_row = tk.Frame(card, bg=self.theme["bg_card"])
-        cue_row.pack(fill="x", pady=(6, 0))
+        if probe_engine.uses_conditions(rule):
+            # Regulile pe câmpuri desenează marcajele lor, nu reperul clasic.
+            for mark in (rule.get("marks") or [])[:4]:
+                shape = probe_engine.SHAPES.get(mark.get("shape", "box"), "Marcaj")
+                chips.append((f"{shape.split(' (')[0]} pe {mark.get('target') or 'fereastră'}",
+                              mark.get("color", "#E60000")))
+        else:
+            if cue.get("box_enabled", True):
+                chips.append(("Chenar", cue.get("border_color", "#FF0000")))
+            if cue.get("arrow_enabled", True):
+                symbol = ARROWS.get(cue.get("arrow_direction", "down"), "⬇")
+                chips.append((f"Săgeată {symbol}", cue.get("arrow_color", "#FF0000")))
+            badge = str(cue.get("badge_text", "⚠️ ATENȚIE"))
+            if cue.get("badge_enabled", True) and badge:
+                chips.append((badge[:32], cue.get("badge_bg", "#D90429")))
 
-        # Dacă există pași secvențiali
-        steps = rule.get("steps", [])
-        if steps:
-            self._render_badge(cue_row, f"📦 {len(steps)} Etape Secvențiale", "#00646E", "#FFFFFF")
+        if rule.get("steps"):
+            chips.append((_count(len(rule["steps"]), "pas", "pași") + " în timp", ""))
+        duration = cue.get("duration_sec", 0)
+        chips.append((f"{duration} s" if duration > 0 else "Permanent", ""))
+        return chips
 
-        if cue.get("box_enabled", True):
-            self._render_badge(cue_row, f"Chenar {cue.get('border_color', '#FF0000')} ({cue.get('border_width', 3)}px)", self.theme["bg_input"], cue.get('border_color', '#FF0000'))
-
-        if cue.get("arrow_enabled", True):
-            dir_sym = {"right": "➔", "left": "⬅", "down": "⬇", "up": "⬆"}.get(cue.get("arrow_direction", "down"), "⬇")
-            arr_st = "Subțire" if cue.get("arrow_style") != "classic" else "Standard"
-            self._render_badge(cue_row, f"Săgeată {arr_st} {dir_sym}", self.theme["bg_input"], cue.get("arrow_color", "#FF0000"))
-
-        if cue.get("badge_enabled", True):
-            self._render_badge(cue_row, cue.get("badge_text", "⚠️ ATENȚIE"), cue.get("badge_bg", "#D90429"), "#FFFFFF")
-
-        dur = cue.get("duration_sec", 0)
-        dur_txt = f"⏱️ {dur}s" if dur > 0 else "⏱️ Permanent"
-        self._render_badge(cue_row, dur_txt, self.theme["bg_input"], self.theme["fg_secondary"])
+    # ── Acțiuni ──────────────────────────────────────────────────────────────
 
     def _move_rule_up(self, rule_id: str) -> None:
         """Mută o regulă mai sus în ordinea de execuție."""
@@ -335,10 +267,6 @@ class MainWindow:
         if self.cfg.move_rule_down(rule_id):
             self.on_rules_changed()
             self.refresh_rules_list()
-
-    def _render_badge(self, parent: tk.Widget, text: str, bg: str, fg: str) -> None:
-        b = tk.Label(parent, text=text, font=FONT_SMALL, bg=bg, fg=fg, padx=6, pady=1)
-        b.pack(side="left", padx=(0, 6))
 
     def _toggle_rule(self, rule_id: str) -> None:
         self.cfg.toggle_rule(rule_id)
@@ -377,8 +305,7 @@ class MainWindow:
         if new_theme != self.theme_name:
             self.theme_name = new_theme
             self.theme = get_theme(new_theme)
-            # Reîmprospătează interfața cu noua temă
-            self.root.configure(bg=self.theme["bg_main"])
+            self._build_ui()
             self.refresh_rules_list()
 
     def _toggle_theme(self) -> None:
@@ -387,20 +314,8 @@ class MainWindow:
         self._on_settings_updated()
 
     def _handle_toggle_pause(self) -> None:
-        is_paused = self.on_toggle_pause()
-        if is_paused:
-            self.btn_pause.configure(text="▶️ Reia", bg=self.theme["green"])
-            self.lbl_status.configure(text="⏸️ Monitorizare pusă pe pauză", fg=self.theme["orange"])
-        else:
-            self.btn_pause.configure(text="⏸️ Pauză", bg=self.theme["accent"])
-            self.lbl_status.configure(text="● Monitorizare activă pe 3 ecrane", fg=self.theme["green"])
-
-    def _test_demo_cues(self) -> None:
-        rules = self.cfg.get_rules()
-        if rules:
-            self.on_test_cue(rules[0])
-        else:
-            messagebox.showinfo("FocusPilot", "Nu există reguli de testat. Adăugați o regulă mai întâi.", parent=self.root)
+        self.on_toggle_pause()
+        self.sync_pause()
 
     def show(self) -> None:
         self.root.deiconify()

@@ -14,6 +14,7 @@ from typing import Dict, Any, List, Optional, Callable
 from core import probe_engine
 from core.rule_engine import RuleEngine
 
+from ui import widgets
 from ui.theme import get_theme, FONT_TITLE, FONT_SUBTITLE, FONT_BODY, FONT_BODY_BOLD, FONT_SMALL
 from ui.interactive_picker import InteractivePicker
 from ui.condition_builder import ConditionBuilderPanel
@@ -108,61 +109,42 @@ class RuleEditorDialog:
 
     def _build_ui(self) -> None:
         self.dialog = tk.Toplevel(self.parent)
-        title = "➕ Creează Regulă Nouă" if self.is_new else f"✏️ Editează: {self.rule.get('name', 'Regulă')}"
+        title = "Regulă nouă" if self.is_new else f"Editează: {self.rule.get('name', 'Regulă')}"
         self.dialog.title(title)
-        self.dialog.geometry("720x760")
-        self.dialog.minsize(680, 680)
+        height = min(720, self.dialog.winfo_screenheight() - 90)
+        self.dialog.geometry(f"900x{height}")
+        self.dialog.minsize(860, 480)
         self.dialog.configure(bg=self.theme["bg_main"])
         self.dialog.transient(self.parent)
         self.dialog.grab_set()
 
-        # Canvas derulabil pentru ecrane cu rezoluție mai mică
-        canvas = tk.Canvas(self.dialog, bg=self.theme["bg_main"], highlightthickness=0)
-        scrollbar = ttk.Scrollbar(self.dialog, orient="vertical", command=canvas.yview)
-        scroll_frame = tk.Frame(canvas, bg=self.theme["bg_main"])
-
-        scroll_frame.bind(
-            "<Configure>",
-            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-        )
-        canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
-        canvas.configure(yscrollcommand=scrollbar.set)
-
-        # Suport pentru scroll cu rotița mouse-ului oriunde în dialogul de editare
-        def _on_dialog_mousewheel(event):
-            delta = -1 * (event.delta // 120) if event.delta else 1
-            canvas.yview_scroll(delta, "units")
-
-        self.dialog.bind("<MouseWheel>", _on_dialog_mousewheel)
-        canvas.bind("<MouseWheel>", _on_dialog_mousewheel)
-
-        scrollbar.pack(side="right", fill="y")
-        canvas.pack(side="left", fill="both", expand=True)
-
         content_pad = 16
 
-        # ── Header ──
-        header_frame = tk.Frame(scroll_frame, bg=self.theme["bg_main"])
-        header_frame.pack(fill="x", padx=content_pad, pady=(12, 6))
+        # Antetul și butoanele stau pe loc; doar conținutul filei se derulează.
+        header_frame = tk.Frame(self.dialog, bg=self.theme["bg_main"])
+        header_frame.pack(side="top", fill="x", padx=content_pad, pady=(14, 6))
+        tk.Label(header_frame, text="Regulă nouă" if self.is_new else "Editează regula",
+                 font=FONT_TITLE, bg=self.theme["bg_main"],
+                 fg=self.theme["fg_primary"]).pack(anchor="w")
+        tk.Label(header_frame,
+                 text="Când se declanșează, cum arată marcajul și unde se desenează.",
+                 font=FONT_SMALL, bg=self.theme["bg_main"],
+                 fg=self.theme["fg_secondary"]).pack(anchor="w", pady=(2, 0))
 
-        tk.Label(
-            header_frame,
-            text="🎯 Configurator Formatare Condițională & Reper Vizual",
-            font=FONT_TITLE,
-            bg=self.theme["bg_main"],
-            fg=self.theme["accent"]
-        ).pack(anchor="w")
+        footer = tk.Frame(self.dialog, bg=self.theme["bg_main"])
+        footer.pack(side="bottom", fill="x")
 
-        tk.Label(
-            header_frame,
-            text="Definește criteriul de detecție (fereastră, pagină browser, text) și stilul de alertă vizuală pe ecran.",
-            font=FONT_SMALL,
-            bg=self.theme["bg_main"],
-            fg=self.theme["fg_secondary"]
-        ).pack(anchor="w", pady=(2, 0))
+        self.notebook = ttk.Notebook(self.dialog)
+        self.notebook.pack(fill="both", expand=True)
+        tabs = []
+        for label in ("Declanșator", "Aspect", "Poziție", "Condiții pe câmpuri", "Pași"):
+            area, inner = widgets.scroll_area(self.notebook, self.theme)
+            self.notebook.add(area, text=label)
+            tabs.append(inner)
+        tab_trigger, tab_look, tab_position, tab_fields, tab_steps = tabs
 
         # ── Secțiunea 1: Nume & Activare ──
-        sec1 = self._create_card(scroll_frame, "1. Informații Generale")
+        sec1 = self._create_card(tab_trigger, "Regula")
         
         row1 = tk.Frame(sec1, bg=self.theme["bg_card"])
         row1.pack(fill="x", pady=4)
@@ -180,7 +162,7 @@ class RuleEditorDialog:
         chk_enabled.pack(side="left", padx=12)
 
         # ── Secțiunea 2: Declanșator / Condiție (Excel Style) ──
-        sec2 = self._create_card(scroll_frame, "2. Declanșator Condițional (Când se afișează alerta)")
+        sec2 = self._create_card(tab_trigger, "Când se afișează alerta")
 
         # Titlu Fereastră
         r_win = tk.Frame(sec2, bg=self.theme["bg_card"])
@@ -266,7 +248,7 @@ class RuleEditorDialog:
         self.multi_criteria_container.pack(fill="x", pady=(2, 0))
 
         # Bară de logică (OR / AND) pentru criterii multiple (afișată doar când există criterii suplimentare)
-        self.logic_bar = tk.Frame(self.multi_criteria_container, bg=self.theme["bg_input"], padx=8, pady=4, bd=1, relief="solid")
+        self.logic_bar = tk.Frame(self.multi_criteria_container, bg=self.theme["bg_input"], padx=8, pady=4, highlightthickness=1, highlightbackground=self.theme["border"])
         tk.Label(self.logic_bar, text="🔗 Relație între Criterii:", font=FONT_BODY_BOLD, bg=self.theme["bg_input"], fg=self.theme["fg_primary"]).pack(side="left", padx=(0, 8))
         self.var_criteria_logic = tk.StringVar(value=self.rule.get("trigger", {}).get("criteria_logic", "OR"))
         self.cb_criteria_logic = ttk.Combobox(self.logic_bar, textvariable=self.var_criteria_logic, values=["OR (Oricare)", "AND (Toate simultan)"], state="readonly", width=18)
@@ -285,7 +267,7 @@ class RuleEditorDialog:
         self._init_existing_additional_criteria()
 
         # ── Secțiunea 3: Formatare Vizuală & Alertă (Săgeată, Chenar, Badge) ──
-        sec3 = self._create_card(scroll_frame, "3. Formatare Vizuală & Semnalizare (Visual Cue)")
+        sec3 = self._create_card(tab_look, "Chenar, săgeată, etichetă")
 
         # Chenar
         r_box = tk.Frame(sec3, bg=self.theme["bg_card"])
@@ -401,7 +383,7 @@ class RuleEditorDialog:
         tk.Label(r_dur, text="secunde (0 sau gol = permanent cât timp este deschisă fereastra)", font=FONT_SMALL, bg=self.theme["bg_card"], fg=self.theme["fg_secondary"]).pack(side="left", padx=6)
 
         # ── Secțiunea 4: Poziționare & Selector Interactiv ──
-        sec4 = self._create_card(scroll_frame, "4. Zonă & Poziționare pe Ecran")
+        sec4 = self._create_card(tab_position, "Zona de pe ecran")
 
         r_mode = tk.Frame(sec4, bg=self.theme["bg_card"])
         r_mode.pack(fill="x", pady=4)
@@ -422,13 +404,14 @@ class RuleEditorDialog:
         r_snip.pack(fill="x", pady=(4, 2))
         tmpl_cur = self.rule.get("region", {}).get("template_image", "")
         snip_txt = f"📸 Șablon Urmărire Vizuală: {tmpl_cur}" if tmpl_cur else "📸 Niciun șablon vizual definit (folosiți 'Alege Interactiv' pentru a selecta elementul/biletul de pe ecran)"
-        self.lbl_snip = tk.Label(r_snip, text=snip_txt, font=FONT_SMALL, bg=self.theme["bg_card"], fg=self.theme["accent"] if tmpl_cur else self.theme["fg_secondary"], anchor="w")
+        self.lbl_snip = tk.Label(r_snip, text=snip_txt, font=FONT_SMALL, bg=self.theme["bg_card"], fg=self.theme["accent"] if tmpl_cur else self.theme["fg_secondary"], anchor="w",
+                                 justify="left", wraplength=780)
         self.lbl_snip.pack(side="left", fill="x", expand=True)
 
         # ── Secțiunea 4b: Câmpuri, Condiții & Marcaje (model Excel) ──
         sec_cond = self._create_card(
-            scroll_frame,
-            "4b. Condiții pe Câmpuri & Marcaje Multiple (opțional, stil Excel)")
+            tab_fields,
+            "Câmpuri, condiții și marcaje (opțional, ca în Excel)")
         self.condition_panel = ConditionBuilderPanel(
             sec_cond, self.theme_name, self.rule,
             start_picker=self._start_picker_for,
@@ -436,7 +419,7 @@ class RuleEditorDialog:
         )
 
         # ── Secțiunea 5: Pachet de Condiții & Etape Secvențiale ──
-        sec5 = self._create_card(scroll_frame, "5. Pachet de Condiții & Succesiune în Timp (Workflow / Pași în Lanț)")
+        sec5 = self._create_card(tab_steps, "Pași succesivi în timp")
         
         r_step_header = tk.Frame(sec5, bg=self.theme["bg_card"])
         r_step_header.pack(fill="x", pady=4)
@@ -469,13 +452,13 @@ class RuleEditorDialog:
         self._render_steps_list()
 
         # ── Secțiunea 6: Live Preview ──
-        sec6 = self._create_card(scroll_frame, "6. Previzualizare Reper Vizual (Live Preview)")
-        self.preview_canvas = tk.Canvas(sec6, height=130, bg="#11161B", highlightthickness=1, highlightbackground=self.theme["border"])
+        sec6 = self._create_card(tab_look, "Previzualizare")
+        self.preview_canvas = tk.Canvas(sec6, height=140, bg="#11161B", highlightthickness=1, highlightbackground=self.theme["border"])
         self.preview_canvas.pack(fill="x", padx=4, pady=4)
 
         # ── Butoane Acțiune (Salvează / Anulează / Test Live / Diagnostic) ──
-        btn_row = tk.Frame(scroll_frame, bg=self.theme["bg_main"])
-        btn_row.pack(fill="x", padx=content_pad, pady=(12, 16))
+        btn_row = tk.Frame(footer, bg=self.theme["bg_main"])
+        btn_row.pack(fill="x", padx=content_pad, pady=12)
 
         btn_cancel = tk.Button(
             btn_row, text="Anulează", font=FONT_BODY,
@@ -485,26 +468,27 @@ class RuleEditorDialog:
         btn_cancel.pack(side="right", padx=(6, 0))
 
         btn_save = tk.Button(
-            btn_row, text="💾 Salvează Regula", font=FONT_BODY_BOLD,
+            btn_row, text="Salvează regula", font=FONT_BODY_BOLD,
             bg=self.theme["primary_btn"], fg="#FFFFFF",
             relief="flat", padx=18, pady=6, command=self._save_and_close
         )
         btn_save.pack(side="right", padx=(6, 0))
 
         btn_test_live = tk.Button(
-            btn_row, text="🎯 Testează pe Ecran Acum (Live)", font=FONT_BODY_BOLD,
-            bg=self.theme["accent"], fg="#FFFFFF",
+            btn_row, text="Testează pe ecran", font=FONT_BODY_BOLD,
+            bg=self.theme["bg_hover"], fg=self.theme["accent"],
             relief="flat", padx=16, pady=6, command=self._test_current_rule
         )
         btn_test_live.pack(side="right", padx=(6, 0))
 
         btn_diag = tk.Button(
-            btn_row, text="🔍 Diagnosticare Live", font=FONT_BODY_BOLD,
-            bg="#004B52", fg="#FFFFFF",
+            btn_row, text="Diagnosticare live", font=FONT_BODY_BOLD,
+            bg=self.theme["bg_hover"], fg=self.theme["fg_primary"],
             relief="flat", padx=14, pady=6, command=self._run_live_diagnostic
         )
         btn_diag.pack(side="left")
 
+        self.preview_canvas.bind("<Configure>", lambda _e: self._update_preview())
         self._update_preview()
 
     def _populate_running_apps(self) -> None:
@@ -539,9 +523,9 @@ class RuleEditorDialog:
             pass
 
     def _create_card(self, parent: tk.Widget, title: str) -> tk.Frame:
-        card = tk.Frame(parent, bg=self.theme["bg_card"], bd=1, relief="solid")
+        card = tk.Frame(parent, bg=self.theme["bg_card"], highlightthickness=1, highlightbackground=self.theme["border"])
         card.pack(fill="x", padx=16, pady=6)
-        lbl = tk.Label(card, text=title, font=FONT_SUBTITLE, bg=self.theme["bg_card"], fg=self.theme["accent"])
+        lbl = tk.Label(card, text=title, font=FONT_SUBTITLE, bg=self.theme["bg_card"], fg=self.theme["fg_primary"])
         lbl.pack(anchor="w", padx=10, pady=(8, 4))
         inner = tk.Frame(card, bg=self.theme["bg_card"])
         inner.pack(fill="x", padx=10, pady=(0, 8))
@@ -793,7 +777,7 @@ class RuleEditorDialog:
             return
 
         for idx, step in enumerate(self.steps):
-            row = tk.Frame(self.steps_container, bg=self.theme["bg_input"], padx=8, pady=4, bd=1, relief="solid")
+            row = tk.Frame(self.steps_container, bg=self.theme["bg_input"], padx=8, pady=4, highlightthickness=1, highlightbackground=self.theme["border"])
             row.pack(fill="x", pady=3)
 
             p_txt = f"📍 Pas #{idx+1}: {step.get('name', 'Etapă')} | Start: {step.get('delay_sec', 0)}s | Durată: {step.get('duration_sec', 3)}s | Badge: '{step.get('badge_text', '')}' | Săgeată: {step.get('arrow_direction', 'down')}"
